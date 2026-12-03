@@ -45,6 +45,7 @@ input,select,textarea{font-size:16px!important}
     padding: 3px 5px; border-radius: 4px;
 }
 .shift-calendar .cell-marks { font-size: 12px; line-height: 1; white-space: nowrap; }
+.shift-calendar .cell-date.today{background:#ff7a2f;padding:5px 8px;min-width:26px;text-align:center;border-radius:14px}
 .sh-day{background:var(--blue)}
 .sh-night{background:#252b30}
 body.dark .sh-night{background:#5b6772}
@@ -157,7 +158,7 @@ function getShiftHtml(y, m, d, team) {
 var slideDir=0;
 function renderShiftCalendar() {
     var y=month.getFullYear(), m=month.getMonth(), start=new Date(y,m,1).getDay(), last=new Date(y,m+1,0).getDate();
-    var cells=[], sd=slideDir; slideDir=0;
+    var cells=[], sd=slideDir, todayStr=dateISO(new Date()); slideDir=0;
     for(var i=0; i<start; i++) cells.push('');
     for(var d=1; d<=last; d++) cells.push(d);
     while(cells.length % 7) cells.push('');
@@ -178,7 +179,7 @@ function renderShiftCalendar() {
         var dateColor = isSun ? 'var(--red)' : isSat ? 'var(--blue)' : 'var(--text)';
         
         html+='<div class="cell" onclick="appAction(\'memo\',\''+dateStr+'\')">' +
-              '<div class="cell-top">' + shiftHtml + marksHtml + '</div><span class="cell-date" style="color:'+dateColor+'">'+d+'</span>' +
+              '<div class="cell-top">' + shiftHtml + marksHtml + '</div><span class="cell-date'+(dateStr===todayStr?' today':'')+'" style="color:'+(dateStr===todayStr?'#fff':dateColor)+'">'+d+'</span>' +
               '<div class="cell-memo'+(ml.length>2?' many':'')+'">'+memoHtml+'</div></div>';
     });
     html+='</div></section>';
