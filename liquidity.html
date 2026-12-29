@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>유동성</title>
+<style>
+:root{color-scheme:light;--bg:#f5f7f8;--fg:#14232b;--sub:#5c6f78;--line:#d5dee2;--ac:#0b6e75}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a1f;--fg:#e4edf0;--sub:#93a7b0;--line:#2a3a42;--ac:#4fc3c9}}
+body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 2px}p{margin:0;color:var(--sub);font-size:13px}
+button{background:none;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 12px;margin:10px 4px 0 0}
+button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700}
+.c{height:170px}
+</style>
+</head>
+<body>
+<h1>달러 유동성</h1>
+<p id="upd">불러오는 중</p>
+<div>
+<button data-m="d">일</button><button data-m="w">주</button>
+<button data-r="92">3개월</button><button data-r="366">1년</button><button data-r="9999">전체</button>
+</div>
+<div id="charts"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const NAMES={net:"순유동성 (총자산 − TGA − RRP)",rrp:"RRP",tga:"TGA",res:"지급준비금",walcl:"연준 총자산"};
+let mode="w",range=366,D,dates,filled,charts=[];
+const fmt=v=>Math.round(v).toLocaleString();
+function prepare(){
+  dates=[...new Set(["rrp","tga","res","walcl"].flatMap(k=>Object.keys(D[k])))].sort();
+  filled={};
+  for(const k of ["rrp","tga","res","walcl"]){let last=null;filled[k]=dates.map(d=>last=D[k][d]??last);}
+  filled.net=dates.map((_,i)=>{const a=filled.walcl[i],t=filled.tga[i],r=filled.rrp[i];return a==null||t==null||r==null?null:a-t-r;});
+}
+function draw(){
+  document.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m?b.dataset.m===mode:+b.dataset.r===range));
+  const end=Object.keys(D.walcl).sort().pop();
+  const from=new Date(Date.parse(dates.at(-1))-range*864e5).toISOString().slice(0,10);
+  const idx=dates.map((d,i)=>i).filter(i=>dates[i]>=from&&(mode==="d"||(new Date(dates[i]).getUTCDay()===3&&dates[i]<=end)));
+  const css=getComputedStyle(document.documentElement),c=n=>css.getPropertyValue(n).trim();
+  charts.forEach(x=>x.destroy());charts=[];
+  const box=document.getElementById("charts");box.innerHTML="";
+  for(const k in NAMES){
+    const vals=idx.map(i=>filled[k][i]),now=vals.at(-1),prev=vals.at(mode==="d"?-6:-2);
+    const diff=now!=null&&prev!=null?now-prev:null;
+    const own=k==="net"?null:Object.keys(D[k]).sort().pop();
+    box.insertAdjacentHTML("beforeend",`<h2>${NAMES[k]}</h2><p>${now==null?"-":fmt(now)}${diff==null?"":`, 1주 전보다 ${diff>0?"+":""}${fmt(diff)}`}${own?` (최신 ${own})`:""}</p><div class="c"><canvas></canvas></div>`);
+    charts.push(new Chart(box.lastElementChild.firstElementChild,{type:"line",
+      data:{labels:idx.map(i=>dates[i].slice(2)),datasets:[{data:vals,borderColor:c("--ac"),borderWidth:2,pointRadius:0,stepped:k==="res"||k==="walcl"}]},
+      options:{animation:false,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false}},
+        scales:{x:{ticks:{maxTicksLimit:5,color:c("--sub")},grid:{display:false}},y:{ticks:{color:c("--sub"),maxTicksLimit:4},grid:{color:c("--line")}}}}}));
+  }
+}
+document.querySelectorAll("button").forEach(b=>b.onclick=()=>{if(b.dataset.m)mode=b.dataset.m;else range=+b.dataset.r;draw();});
+fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(j=>{D=j;prepare();
+  document.getElementById("upd").textContent=`단위: 십억 달러. 갱신 ${j.updated}`;draw();})
+.catch(()=>document.getElementById("upd").textContent="data.json을 불러오지 못했어요. Actions를 한 번 실행해 주세요.");
+</script>
+</body>
+</html>
