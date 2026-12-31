@@ -26,7 +26,7 @@ button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script>
 const NAMES={net:"순유동성 (총자산 − TGA − RRP)",rrp:"RRP",tga:"TGA",res:"지급준비금",walcl:"연준 총자산"};
-let mode="w",range=366,D,dates,filled,charts=[];
+let fx="spot",mode="w",range=366,D,dates,filled,charts=[];
 // 원자료 단위는 십억 달러. 1,000 이상인 그래프는 조 달러, 그 밖은 억 달러로 표시
 const unitOf=m=>m>=1000?"조 달러":"억 달러";
 const conv=(v,u)=>u==="조 달러"?(v/1000).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):Math.round(v*10).toLocaleString();
@@ -39,8 +39,28 @@ function prepare(){
   for(const k of ["rrp","tga","res","walcl"]){let last=null;filled[k]=dates.map(d=>last=D[k][d]??last);}
   filled.net=dates.map((_,i)=>{const a=filled.walcl[i],t=filled.tga[i],r=filled.rrp[i];return a==null||t==null||r==null?null:a-t-r;});
 }
+function drawM2(box,c){
+  const M=D.m2;
+  box.insertAdjacentHTML("beforeend",`<h2>글로벌 M2 <small>(조 달러, 미·중·유로·일 합산)</small></h2><div><button data-fx="spot">환율 반영</button><button data-fx="fixed">환율 고정</button></div>`);
+  box.querySelectorAll("[data-fx]").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.fx===fx);b.onclick=()=>{fx=b.dataset.fx;draw();};});
+  const keys=["us","cn","eu","jp","cny","eur","jpy"];
+  const months=M?keys.reduce((a,k)=>a.filter(m=>M[k]&&M[k][m]!=null),Object.keys(M.us||{})).sort():[];
+  if(!months.length){box.insertAdjacentHTML("beforeend","<p>M2 데이터가 없어요. Actions를 다시 실행하고 로그의 경고를 확인해 주세요.</p>");return;}
+  const last=months.at(-1);
+  const total=m=>{const r=fx==="fixed"?last:m;return (M.us[m]+M.cn[m]/M.cny[r]+M.eu[m]*M.eur[r]+M.jp[m]/M.jpy[r])/1000;};
+  const shown=months.slice(-Math.max(25,Math.round(range/30.4)+1));
+  const vals=shown.map(total),now=total(last);
+  const ago=(+last.slice(0,4)-1)+last.slice(4);
+  const yoy=months.includes(ago)?`, 전년 대비 ${((now/total(ago)-1)*100).toFixed(1)}%`:"";
+  const num=v=>v.toLocaleString(undefined,{minimumFractionDigits:1,maximumFractionDigits:1});
+  box.insertAdjacentHTML("beforeend",`<p>${num(now)}조 달러${yoy} (${last} 기준)</p><div class="c"><canvas></canvas></div><p>월간 자료. ${fx==="fixed"?`모든 달에 ${last} 환율을 적용`:"각 달의 평균 환율을 적용"}</p>`);
+  charts.push(new Chart(box.querySelectorAll("canvas")[box.querySelectorAll("canvas").length-1],{type:"line",
+    data:{labels:shown.map(m=>m.slice(2)),datasets:[{data:vals,borderColor:c("--ac"),borderWidth:2,pointRadius:0}]},
+    options:{animation:false,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>num(x.parsed.y)+"조 달러"}}},
+      scales:{x:{ticks:{maxTicksLimit:5,color:c("--sub")},grid:{display:false}},y:{ticks:{color:c("--sub"),maxTicksLimit:4,callback:v=>num(v)+"조"},grid:{color:c("--line")}}}}}));
+}
 function draw(){
-  document.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m?b.dataset.m===mode:+b.dataset.r===range));
+  document.querySelectorAll("button[data-m],button[data-r]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m?b.dataset.m===mode:+b.dataset.r===range));
   const end=Object.keys(D.walcl).sort().pop();
   const from=new Date(Date.parse(dates.at(-1))-range*864e5).toISOString().slice(0,10);
   const idx=dates.map((d,i)=>i).filter(i=>dates[i]>=from&&(mode==="d"||(new Date(dates[i]).getUTCDay()===3&&dates[i]<=end)));
@@ -58,8 +78,9 @@ function draw(){
       options:{animation:false,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>conv(x.parsed.y,u)+u}}},
         scales:{x:{ticks:{maxTicksLimit:5,color:c("--sub")},grid:{display:false}},y:{ticks:{color:c("--sub"),maxTicksLimit:4,callback:v=>conv(v,u)+(u==="조 달러"?"조":"억")},grid:{color:c("--line")}}}}}));
   }
+  drawM2(box,c);
 }
-document.querySelectorAll("button").forEach(b=>b.onclick=()=>{if(b.dataset.m)mode=b.dataset.m;else range=+b.dataset.r;draw();});
+document.querySelectorAll("button[data-m],button[data-r]").forEach(b=>b.onclick=()=>{if(b.dataset.m)mode=b.dataset.m;else range=+b.dataset.r;draw();});
 fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(j=>{D=j;prepare();
   document.getElementById("upd").textContent=`데이터 갱신 ${j.updated}`;draw();})
 .catch(()=>document.getElementById("upd").textContent="data.json을 불러오지 못했어요. Actions를 한 번 실행해 주세요.");
