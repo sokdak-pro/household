@@ -6,7 +6,8 @@
 <title>유동성</title>
 <style>
 :root{color-scheme:light;--bg:#f5f7f8;--fg:#14232b;--sub:#5c6f78;--line:#d5dee2;--ac:#0b6e75}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a1f;--fg:#e4edf0;--sub:#93a7b0;--line:#2a3a42;--ac:#4fc3c9}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101a1f;--fg:#e4edf0;--sub:#93a7b0;--line:#2a3a42;--ac:#4fc3c9}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101a1f;--fg:#e4edf0;--sub:#93a7b0;--line:#2a3a42;--ac:#4fc3c9}
 body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
 h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 2px}p{margin:0;color:var(--sub);font-size:13px}
 button{background:none;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 12px;margin:10px 4px 0 0}
@@ -26,7 +27,12 @@ button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700
 <script>
 const NAMES={net:"순유동성 (총자산 − TGA − RRP)",rrp:"RRP",tga:"TGA",res:"지급준비금",walcl:"연준 총자산"};
 let mode="w",range=366,D,dates,filled,charts=[];
-const fmt=v=>Math.round(v).toLocaleString();
+// 원자료 단위는 십억 달러. 1,000 이상인 그래프는 조 달러, 그 밖은 억 달러로 표시
+const unitOf=m=>m>=1000?"조 달러":"억 달러";
+const conv=(v,u)=>u==="조 달러"?(v/1000).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):Math.round(v*10).toLocaleString();
+const money=v=>conv(v,unitOf(Math.abs(v)))+unitOf(Math.abs(v));
+const theme=new URLSearchParams(location.search).get("theme");
+if(theme)document.documentElement.dataset.theme=theme;
 function prepare(){
   dates=[...new Set(["rrp","tga","res","walcl"].flatMap(k=>Object.keys(D[k])))].sort();
   filled={};
@@ -44,17 +50,18 @@ function draw(){
   for(const k in NAMES){
     const vals=idx.map(i=>filled[k][i]),now=vals.at(-1),prev=vals.at(mode==="d"?-6:-2);
     const diff=now!=null&&prev!=null?now-prev:null;
+    const u=unitOf(Math.max(...vals.map(v=>Math.abs(v??0))));
     const own=k==="net"?null:Object.keys(D[k]).sort().pop();
-    box.insertAdjacentHTML("beforeend",`<h2>${NAMES[k]}</h2><p>${now==null?"-":fmt(now)}${diff==null?"":`, 1주 전보다 ${diff>0?"+":""}${fmt(diff)}`}${own?` (최신 ${own})`:""}</p><div class="c"><canvas></canvas></div>`);
+    box.insertAdjacentHTML("beforeend",`<h2>${NAMES[k]} <small>(${u})</small></h2><p>${now==null?"-":money(now)}${diff==null?"":`, 1주 전보다 ${diff>0?"+":""}${money(diff)}`}${own?` (최신 ${own})`:""}</p><div class="c"><canvas></canvas></div>`);
     charts.push(new Chart(box.lastElementChild.firstElementChild,{type:"line",
       data:{labels:idx.map(i=>dates[i].slice(2)),datasets:[{data:vals,borderColor:c("--ac"),borderWidth:2,pointRadius:0,stepped:k==="res"||k==="walcl"}]},
-      options:{animation:false,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false}},
-        scales:{x:{ticks:{maxTicksLimit:5,color:c("--sub")},grid:{display:false}},y:{ticks:{color:c("--sub"),maxTicksLimit:4},grid:{color:c("--line")}}}}}));
+      options:{animation:false,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>conv(x.parsed.y,u)+u}}},
+        scales:{x:{ticks:{maxTicksLimit:5,color:c("--sub")},grid:{display:false}},y:{ticks:{color:c("--sub"),maxTicksLimit:4,callback:v=>conv(v,u)+(u==="조 달러"?"조":"억")},grid:{color:c("--line")}}}}}));
   }
 }
 document.querySelectorAll("button").forEach(b=>b.onclick=()=>{if(b.dataset.m)mode=b.dataset.m;else range=+b.dataset.r;draw();});
 fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(j=>{D=j;prepare();
-  document.getElementById("upd").textContent=`단위: 십억 달러. 갱신 ${j.updated}`;draw();})
+  document.getElementById("upd").textContent=`데이터 갱신 ${j.updated}`;draw();})
 .catch(()=>document.getElementById("upd").textContent="data.json을 불러오지 못했어요. Actions를 한 번 실행해 주세요.");
 </script>
 </body>
