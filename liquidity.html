@@ -26,7 +26,7 @@ button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script>
 const NAMES={net:"순유동성 (총자산 − TGA − RRP)",rrp:"RRP",tga:"TGA",res:"지급준비금",walcl:"연준 총자산"};
-let fx="spot",mode="w",range=366,D,dates,filled,charts=[];
+let m2view="level",fx="spot",mode="w",range=366,D,dates,filled,charts=[];
 // 원자료 단위는 십억 달러. 1,000 이상인 그래프는 조 달러, 그 밖은 억 달러로 표시
 const unitOf=m=>m>=1000?"조 달러":"억 달러";
 const conv=(v,u)=>u==="조 달러"?(v/1000).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):Math.round(v*10).toLocaleString();
@@ -41,23 +41,32 @@ function prepare(){
 }
 function drawM2(box,c){
   const M=D.m2;
-  box.insertAdjacentHTML("beforeend",`<h2>글로벌 M2 <small>(조 달러, 미·중·유로·일 합산)</small></h2><div><button data-fx="spot">환율 반영</button><button data-fx="fixed">환율 고정</button></div>`);
+  box.insertAdjacentHTML("beforeend",`<h2>글로벌 M2 <small>(조 달러, 글로벌은 미·중·유로·일 합산)</small></h2><div><button data-v="level">잔액</button><button data-v="yoy">전년 대비 증가율</button></div><div><button data-fx="spot">환율 반영</button><button data-fx="fixed">환율 고정</button></div>`);
   box.querySelectorAll("[data-fx]").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.fx===fx);b.onclick=()=>{fx=b.dataset.fx;draw();};});
+  box.querySelectorAll("[data-v]").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.v===m2view);b.onclick=()=>{m2view=b.dataset.v;draw();};});
   const keys=["us","cn","eu","jp","cny","eur","jpy"];
   const months=M?keys.reduce((a,k)=>a.filter(m=>M[k]&&M[k][m]!=null),Object.keys(M.us||{})).sort():[];
   if(!months.length){box.insertAdjacentHTML("beforeend","<p>M2 데이터가 없어요. Actions를 다시 실행하고 로그의 경고를 확인해 주세요.</p>");return;}
   const last=months.at(-1);
   const total=m=>{const r=fx==="fixed"?last:m;return (M.us[m]+M.cn[m]/M.cny[r]+M.eu[m]*M.eur[r]+M.jp[m]/M.jpy[r])/1000;};
-  const shown=months.slice(-Math.max(25,Math.round(range/30.4)+1));
-  const vals=shown.map(total),now=total(last);
-  const ago=(+last.slice(0,4)-1)+last.slice(4);
-  const yoy=months.includes(ago)?`, 전년 대비 ${((now/total(ago)-1)*100).toFixed(1)}%`:"";
+  const us=m=>M.us[m]/1000;
+  const prevYear=m=>(+m.slice(0,4)-1)+m.slice(4);
+  const growth=(f,m)=>months.includes(prevYear(m))?(f(m)/f(prevYear(m))-1)*100:null;
+  const isYoy=m2view==="yoy";
+  const usable=isYoy?months.filter(m=>months.includes(prevYear(m))):months;
+  const shown=usable.slice(-Math.max(25,Math.round(range/30.4)+1));
   const num=v=>v.toLocaleString(undefined,{minimumFractionDigits:1,maximumFractionDigits:1});
-  box.insertAdjacentHTML("beforeend",`<p>${num(now)}조 달러${yoy} (${last} 기준)</p><div class="c"><canvas></canvas></div><p>월간 자료. ${fx==="fixed"?`모든 달에 ${last} 환율을 적용`:"각 달의 평균 환율을 적용"}</p>`);
-  charts.push(new Chart(box.querySelectorAll("canvas")[box.querySelectorAll("canvas").length-1],{type:"line",
-    data:{labels:shown.map(m=>m.slice(2)),datasets:[{data:vals,borderColor:c("--ac"),borderWidth:2,pointRadius:0}]},
-    options:{animation:false,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>num(x.parsed.y)+"조 달러"}}},
-      scales:{x:{ticks:{maxTicksLimit:5,color:c("--sub")},grid:{display:false}},y:{ticks:{color:c("--sub"),maxTicksLimit:4,callback:v=>num(v)+"조"},grid:{color:c("--line")}}}}}));
+  const unit=isYoy?"%":"조 달러",blue=c("--ac"),orange="#e07b24";
+  const summary=(name,color,f)=>{const g=growth(f,last);return `<p><b style="color:${color}">● ${name}</b> ${num(f(last))}조 달러${g==null?"":`, 전년 대비 ${num(g)}%`}</p>`;};
+  box.insertAdjacentHTML("beforeend",summary("글로벌 M2",blue,total)+summary("미국 M2",orange,us)+`<div class="c" style="height:220px"><canvas></canvas></div><p>${last} 기준, 월간 자료. 글로벌은 ${fx==="fixed"?`${last} 환율 고정`:"각 달 평균 환율"}${isYoy?"":". 왼쪽 축은 글로벌, 오른쪽 축은 미국"}</p>`);
+  const line=(label,color,f,axis)=>({label,data:shown.map(m=>isYoy?growth(f,m):f(m)),borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:0,yAxisID:axis});
+  const axis=(position,color)=>({position,ticks:{color,maxTicksLimit:5,callback:v=>num(v)+(isYoy?"%":"조")},grid:{color:c("--line"),drawOnChartArea:position==="left"}});
+  const scales={x:{ticks:{maxTicksLimit:5,color:c("--sub")},grid:{display:false}},y:axis("left",isYoy?c("--sub"):blue)};
+  if(!isYoy)scales.y1=axis("right",orange);
+  const all=box.querySelectorAll("canvas");
+  charts.push(new Chart(all[all.length-1],{type:"line",
+    data:{labels:shown.map(m=>m.slice(2)),datasets:[line("글로벌",blue,total,"y"),line("미국",orange,us,isYoy?"y":"y1")]},
+    options:{animation:false,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>`${x.dataset.label} ${num(x.parsed.y)}${unit}`}}},scales}}));
 }
 function draw(){
   document.querySelectorAll("button[data-m],button[data-r]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m?b.dataset.m===mode:+b.dataset.r===range));
